@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:SystemResourceMonitor.ViewModels"
         mc:Ignorable="d"
-        Title="System Resource Monitor" Height="780" Width="960"
+        Title="System Resource Monitor" Height="820" Width="960"
         Background="#181825" WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
@@ -25,13 +25,26 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,10">
-            <TextBlock Text="Системен телеметричен мониторинг" FontSize="24" FontWeight="Bold" Foreground="#CDD6F4"/>
-            <TextBlock Text="{Binding StatusText}" FontSize="13" Foreground="#A6ADC8" Margin="0,3,0,0"/>
-        </StackPanel>
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <TextBlock Text="Системен телеметричен мониторинг" FontSize="24" FontWeight="Bold" Foreground="#CDD6F4"/>
+                <TextBlock Text="{Binding StatusText}" FontSize="13" Foreground="#A6ADC8" Margin="0,3,0,0"/>
+            </StackPanel>
+
+            <!-- Избор на режим за агента -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Режим на агента: " Foreground="#CDD6F4" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <ComboBox ItemsSource="{Binding AgentModes}" SelectedItem="{Binding SelectedAgentMode}"
+                          Width="120" FontSize="13" Padding="6,4"/>
+            </StackPanel>
+        </Grid>
 
         <!-- Dynamic Alert Banner -->
-        <Border Grid.Row="1" Background="#F38BA8" CornerRadius="8" Padding="14,10" Margin="0,0,0,15"
+        <Border Grid.Row="1" Background="#F38BA8" CornerRadius="8" Padding="14,10" Margin="0,0,0,12"
                 Visibility="{Binding IsAlertActive, Converter={StaticResource BoolToVis}}">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -75,8 +88,9 @@
 
             <!-- TAB 1: Мониторинг в реално време -->
             <TabItem Header="Табло в реално време">
-                <Grid Margin="0,15,0,0">
+                <Grid Margin="0,12,0,0">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="15"/>
                         <RowDefinition Height="*"/>
@@ -87,8 +101,13 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
+                    <!-- Панел на интелигентния агент -->
+                    <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#313244" CornerRadius="8" Padding="14,10" Margin="0,0,0,15">
+                        <TextBlock Text="{Binding AgentRecommendation}" Foreground="#F9E2AF" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </Border>
+
                     <!-- CPU -->
-                    <Border Grid.Row="0" Grid.Column="0" Background="#1E1E2E" CornerRadius="12" Padding="20">
+                    <Border Grid.Row="1" Grid.Column="0" Background="#1E1E2E" CornerRadius="12" Padding="20">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -105,7 +124,7 @@
                     </Border>
 
                     <!-- RAM -->
-                    <Border Grid.Row="0" Grid.Column="2" Background="#1E1E2E" CornerRadius="12" Padding="20">
+                    <Border Grid.Row="1" Grid.Column="2" Background="#1E1E2E" CornerRadius="12" Padding="20">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -126,7 +145,7 @@
                     </Border>
 
                     <!-- Диск C: -->
-                    <Border Grid.Row="2" Grid.Column="0" Background="#1E1E2E" CornerRadius="12" Padding="20">
+                    <Border Grid.Row="3" Grid.Column="0" Background="#1E1E2E" CornerRadius="12" Padding="20">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -147,7 +166,7 @@
                     </Border>
 
                     <!-- Мрежа -->
-                    <Border Grid.Row="2" Grid.Column="2" Background="#1E1E2E" CornerRadius="12" Padding="20">
+                    <Border Grid.Row="3" Grid.Column="2" Background="#1E1E2E" CornerRadius="12" Padding="20">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -170,7 +189,65 @@
                 </Grid>
             </TabItem>
 
-            <!-- TAB 2: Процеси -->
+            <!-- TAB 2: Времева линия -->
+            <TabItem Header="Времева линия (Графики)">
+                <ScrollViewer Margin="0,12,0,0" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <!-- Обща системна графика -->
+                        <Border Background="#1E1E2E" CornerRadius="12" Padding="20" Margin="0,0,0,15">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <TextBlock Text="Натоварване на системата (последните 60 секунди)" FontSize="15" FontWeight="Bold" Foreground="#CDD6F4"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <TextBlock Text="● CPU %" Foreground="#89B4FA" FontWeight="SemiBold" Margin="0,0,12,0"/>
+                                        <TextBlock Text="● RAM %" Foreground="#A6E3A1" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Background="#11111B" CornerRadius="8" Padding="10" Height="165">
+                                    <Canvas Width="820" Height="140" HorizontalAlignment="Left" ClipToBounds="True">
+                                        <Line X1="0" Y1="35" X2="820" Y2="35" Stroke="#313244" StrokeDashArray="4 4"/>
+                                        <Line X1="0" Y1="70" X2="820" Y2="70" Stroke="#313244" StrokeDashArray="4 4"/>
+                                        <Line X1="0" Y1="105" X2="820" Y2="105" Stroke="#313244" StrokeDashArray="4 4"/>
+
+                                        <Polyline Points="{Binding CpuTimelinePoints}" Stroke="#89B4FA" StrokeThickness="2.5"/>
+                                        <Polyline Points="{Binding RamTimelinePoints}" Stroke="#A6E3A1" StrokeThickness="2.5"/>
+                                    </Canvas>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Графика за конкретен процес -->
+                        <Border Background="#1E1E2E" CornerRadius="12" Padding="20">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Проследяване на конкретен процес (RAM в MB)" FontSize="15" FontWeight="Bold" Foreground="#CDD6F4" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding ProcessNamesList}" SelectedItem="{Binding TrackedProcessName}"
+                                              Width="220" FontSize="13" Padding="6,4"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding TrackedProcessInfo}" Foreground="#FAB387" FontSize="12" Margin="0,0,0,10"/>
+
+                                <Border Background="#11111B" CornerRadius="8" Padding="10" Height="165">
+                                    <Canvas Width="820" Height="140" HorizontalAlignment="Left" ClipToBounds="True">
+                                        <Line X1="0" Y1="35" X2="820" Y2="35" Stroke="#313244" StrokeDashArray="4 4"/>
+                                        <Line X1="0" Y1="70" X2="820" Y2="70" Stroke="#313244" StrokeDashArray="4 4"/>
+                                        <Line X1="0" Y1="105" X2="820" Y2="105" Stroke="#313244" StrokeDashArray="4 4"/>
+
+                                        <Polyline Points="{Binding ProcessTimelinePoints}" Stroke="#FAB387" StrokeThickness="2.5"/>
+                                    </Canvas>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- TAB 3: Процеси -->
             <TabItem Header="Процеси (Task Manager)">
                 <Grid Margin="0,15,0,0">
                     <Grid.RowDefinitions>
@@ -224,7 +301,7 @@
                 </Grid>
             </TabItem>
 
-            <!-- TAB 3: История и база данни -->
+            <!-- TAB 4: История и база данни -->
             <TabItem Header="Дневник и История (SQLite)">
                 <Grid Margin="0,15,0,0">
                     <Grid.RowDefinitions>
@@ -274,12 +351,12 @@
                 </Grid>
             </TabItem>
 
-            <!-- TAB 4: Конфигурация на прагове и аларми -->
+            <!-- TAB 5: Конфигурация на прагове и аларми -->
             <TabItem Header="Настройки и Аларми">
                 <Border Margin="0,15,0,0" Background="#1E1E2E" CornerRadius="12" Padding="25">
                     <StackPanel MaxWidth="600" HorizontalAlignment="Left">
                         <TextBlock Text="Конфигурация на критичните прагове" FontSize="18" FontWeight="Bold" Foreground="#CDD6F4" Margin="0,0,0,8"/>
-                        <TextBlock Text="Задайте нива, при чието надвишаване системата генерира аларма и записва инцидент." FontSize="13" Foreground="#A6ADC8" Margin="0,0,0,25"/>
+                        <TextBlock Text="Праговете се прилагат както за алармения банер, така и за статуса (Normal / Warning / Critical) в базата данни." FontSize="13" Foreground="#A6ADC8" Margin="0,0,0,25" TextWrapping="Wrap"/>
 
                         <!-- CPU Threshold -->
                         <Grid Margin="0,0,0,25">
@@ -312,7 +389,7 @@
                         </Grid>
 
                         <Border Background="#313244" CornerRadius="8" Padding="15">
-                            <TextBlock Text="ℹ️ За тестване на алармата: Свалете плъзгача за RAM или CPU под текущата ви стойност и изчакайте следващия интервал от 1 секунда." 
+                            <TextBlock Text="ℹ️ За тестване на филтъра 'Само Warning / Critical': свалете плъзгача за RAM под текущата ви заетост, изчакайте 5 секунди да се запише ред в SQLite и натиснете 'Опресни логовете' -> 'Само Warning / Critical'." 
                                        Foreground="#CDD6F4" FontSize="12" TextWrapping="Wrap"/>
                         </Border>
                     </StackPanel>
@@ -322,7 +399,7 @@
 
         <!-- Footer -->
         <Border Grid.Row="3" Margin="0,15,0,0" Padding="10,6" Background="#1E1E2E" CornerRadius="6">
-            <TextBlock Text="System Telemetry Monitor | Process Manager | Threshold Alert Engine | SQLite Storage" FontSize="11" Foreground="#6C7086"/>
+            <TextBlock Text="System Telemetry Monitor | Mode-Aware Agent | Timeline Graphs | Process Manager | SQLite Storage" FontSize="11" Foreground="#6C7086"/>
         </Border>
     </Grid>
 </Window>

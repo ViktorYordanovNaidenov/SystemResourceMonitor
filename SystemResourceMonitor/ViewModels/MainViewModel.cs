@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using SystemResourceMonitor.Models;
 using SystemResourceMonitor.Services;
@@ -21,10 +22,12 @@ namespace SystemResourceMonitor.ViewModels
         private readonly HardwareMonitorService _monitorService;
         private readonly DatabaseService _dbService;
         private readonly ProcessService _processService;
+        private readonly SystemAgentService _agentService;
         private readonly DispatcherTimer _timer;
 
         private int _logCounter = 0;
         private const int LogIntervalSeconds = 5;
+        private string _currentLogFilter = "All";
 
         // Сензори
         private float _cpuUsage;
@@ -39,11 +42,73 @@ namespace SystemResourceMonitor.ViewModels
         private string _statusText = "● Сензорите се опресняват на всяка 1 секунда";
 
         // Алармена система и прагове
-        private double _cpuAlertThreshold = 85.0;
-        private double _ramAlertThreshold = 85.0;
+        private double _cpuAlertThreshold = 80.0;
+        private double _ramAlertThreshold = 80.0;
         private bool _isAlertActive = false;
         private string _alertMessage = string.Empty;
         private int _alertCooldownSeconds = 0;
+
+        // Агент и режими
+        public List<string> AgentModes { get; } = new() { "Офис", "Гейминг", "Еко" };
+        private string _selectedAgentMode = "Офис";
+        private string _agentRecommendation = "[Агент • Офис] Събиране на първоначални данни...";
+
+        public string SelectedAgentMode
+        {
+            get => _selectedAgentMode;
+            set
+            {
+                if (_selectedAgentMode != value)
+                {
+                    _selectedAgentMode = value;
+                    OnPropertyChanged();
+                    var (cpuLim, ramLim) = _agentService.GetRecommendedThresholds(value);
+                    CpuAlertThreshold = cpuLim;
+                    RamAlertThreshold = ramLim;
+                }
+            }
+        }
+
+        public string AgentRecommendation
+        {
+            get => _agentRecommendation;
+            set { _agentRecommendation = value; OnPropertyChanged(); }
+        }
+
+        // Времева линия (Timeline)
+        private const int MaxTimelinePoints = 60;
+        private readonly List<double> _cpuHistory = new();
+        private readonly List<double> _ramHistory = new();
+        private readonly List<double> _selectedProcMemoryHistory = new();
+
+        private PointCollection _cpuTimelinePoints = new();
+        private PointCollection _ramTimelinePoints = new();
+        private PointCollection _processTimelinePoints = new();
+        private string _trackedProcessName = string.Empty;
+        private string _trackedProcessInfo = "Изберете процес от падащия списък за проследяване на паметта му във времето.";
+
+        public PointCollection CpuTimelinePoints { get => _cpuTimelinePoints; set { _cpuTimelinePoints = value; OnPropertyChanged(); } }
+        public PointCollection RamTimelinePoints { get => _ramTimelinePoints; set { _ramTimelinePoints = value; OnPropertyChanged(); } }
+        public PointCollection ProcessTimelinePoints { get => _processTimelinePoints; set { _processTimelinePoints = value; OnPropertyChanged(); } }
+
+        public ObservableCollection<string> ProcessNamesList { get; set; } = new();
+
+        public string TrackedProcessName
+        {
+            get => _trackedProcessName;
+            set
+            {
+                if (_trackedProcessName != value)
+                {
+                    _trackedProcessName = value;
+                    _selectedProcMemoryHistory.Clear();
+                    ProcessTimelinePoints = new PointCollection();
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        public string TrackedProcessInfo { get => _trackedProcessInfo; set { _trackedProcessInfo = value; OnPropertyChanged(); } }
 
         public double CpuAlertThreshold
         {
@@ -121,6 +186,7 @@ namespace SystemResourceMonitor.ViewModels
             _monitorService = new HardwareMonitorService();
             _dbService = new DatabaseService();
             _processService = new ProcessService();
+            _agentService = new SystemAgentService();
 
             RefreshLogsCommand = new RelayCommand(async () => await LoadLogsFromDbAsync());
             FilterAllCommand = new RelayCommand(() => ApplyFilter("All"));
@@ -154,15 +220,72 @@ namespace SystemResourceMonitor.ViewModels
             DownloadSpeed = metrics.NetworkDownloadKbps;
             UploadSpeed = metrics.NetworkUploadKbps;
 
+            // Обновяване на времевата линия за системата
+            UpdateTimeline(metrics.CpuUsagePercentage, metrics.MemoryUsagePercentage);
+
+            // Обновяване на агента
+            AgentRecommendation = _agentService.Analyze(metrics, SelectedAgentMode, _allProcesses);
+
+            // Проверка на праговете
             CheckThresholds(metrics);
 
+            // Обновяване на историята за избрания процес на всяка секунда
+            if (!string.IsNullOrEmpty(TrackedProcessName))
+            {
+                var procList = await _processService.GetProcessesAsync();
+                double procMem = procList
+                    .Where(p => p.ProcessName == TrackedProcessName)
+                    .Sum(p => p.MemoryMb);
+
+                UpdateProcessTimeline(procMem);
+            }
+
+            // Запис в SQLite на всеки 5 секунди
             _logCounter++;
             if (_logCounter >= LogIntervalSeconds)
             {
                 _logCounter = 0;
-                await _dbService.InsertLogAsync(metrics);
+                await _dbService.InsertLogAsync(metrics, CpuAlertThreshold, RamAlertThreshold);
                 StatusText = $"● Последен запис в базата данни: {DateTime.Now:HH:mm:ss}";
             }
+        }
+
+        private void UpdateTimeline(double cpu, double ram)
+        {
+            _cpuHistory.Add(cpu);
+            _ramHistory.Add(ram);
+
+            if (_cpuHistory.Count > MaxTimelinePoints) _cpuHistory.RemoveAt(0);
+            if (_ramHistory.Count > MaxTimelinePoints) _ramHistory.RemoveAt(0);
+
+            CpuTimelinePoints = BuildPolylinePoints(_cpuHistory, 100.0, 820, 140);
+            RamTimelinePoints = BuildPolylinePoints(_ramHistory, 100.0, 820, 140);
+        }
+
+        private void UpdateProcessTimeline(double memMb)
+        {
+            _selectedProcMemoryHistory.Add(memMb);
+            if (_selectedProcMemoryHistory.Count > MaxTimelinePoints) _selectedProcMemoryHistory.RemoveAt(0);
+
+            double maxVal = Math.Max(50.0, _selectedProcMemoryHistory.Max() * 1.2);
+            ProcessTimelinePoints = BuildPolylinePoints(_selectedProcMemoryHistory, maxVal, 820, 140);
+            TrackedProcessInfo = $"{TrackedProcessName}: текущо {memMb:F1} MB (макс. в прозореца: {_selectedProcMemoryHistory.Max():F1} MB)";
+        }
+
+        private static PointCollection BuildPolylinePoints(List<double> values, double maxVal, double width, double height)
+        {
+            var points = new PointCollection();
+            if (values.Count == 0) return points;
+
+            double stepX = values.Count > 1 ? width / (MaxTimelinePoints - 1) : width;
+            for (int i = 0; i < values.Count; i++)
+            {
+                double x = i * stepX;
+                double clamped = Math.Clamp(values[i], 0, maxVal);
+                double y = height - (clamped / maxVal) * height;
+                points.Add(new Point(x, y));
+            }
+            return points;
         }
 
         private void CheckThresholds(SystemMetrics metrics)
@@ -173,8 +296,9 @@ namespace SystemResourceMonitor.ViewModels
                 return;
             }
 
-            bool cpuExceeded = metrics.CpuUsagePercentage >= CpuAlertThreshold;
-            bool ramExceeded = metrics.MemoryUsagePercentage >= RamAlertThreshold;
+            // Строго неравенство (>) според заданието
+            bool cpuExceeded = metrics.CpuUsagePercentage > CpuAlertThreshold;
+            bool ramExceeded = metrics.MemoryUsagePercentage > RamAlertThreshold;
 
             if (cpuExceeded || ramExceeded)
             {
@@ -184,7 +308,7 @@ namespace SystemResourceMonitor.ViewModels
 
                 AlertMessage = $"ВНИМАНИЕ: Засечено превишаване на праговете!\n{reasons}";
                 IsAlertActive = true;
-                _alertCooldownSeconds = 10; // 10 секунди пауза между звуковите аларми
+                _alertCooldownSeconds = 10;
 
                 try
                 {
@@ -197,11 +321,12 @@ namespace SystemResourceMonitor.ViewModels
         public async Task LoadLogsFromDbAsync()
         {
             _allLoadedLogs = await _dbService.GetLogsAsync(200);
-            ApplyFilter("All");
+            ApplyFilter(_currentLogFilter);
         }
 
         private void ApplyFilter(string mode)
         {
+            _currentLogFilter = mode;
             DisplayedLogs.Clear();
             var filtered = mode switch
             {
@@ -219,6 +344,18 @@ namespace SystemResourceMonitor.ViewModels
         {
             _allProcesses = await _processService.GetProcessesAsync();
             FilterProcesses();
+
+            var uniqueNames = _allProcesses
+                .Select(p => p.ProcessName)
+                .Distinct()
+                .OrderBy(n => n)
+                .ToList();
+
+            ProcessNamesList.Clear();
+            foreach (var name in uniqueNames)
+            {
+                ProcessNamesList.Add(name);
+            }
         }
 
         private void FilterProcesses()

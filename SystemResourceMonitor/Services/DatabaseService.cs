@@ -40,14 +40,16 @@ namespace SystemResourceMonitor.Services
             command.ExecuteNonQuery();
         }
 
-        public async Task InsertLogAsync(SystemMetrics metrics)
+        public async Task InsertLogAsync(SystemMetrics metrics, double cpuThreshold, double ramThreshold)
         {
+            // Строго неравенство (>), за да отговаря на заданието (при праг 80% стойност 80% е норма, 91% е превишение)
             string status = "Normal";
-            if (metrics.CpuUsagePercentage > 85 || metrics.MemoryUsagePercentage > 90)
+            if (metrics.CpuUsagePercentage > cpuThreshold || metrics.MemoryUsagePercentage > ramThreshold)
             {
                 status = "Critical";
             }
-            else if (metrics.CpuUsagePercentage > 70 || metrics.MemoryUsagePercentage > 80)
+            else if (metrics.CpuUsagePercentage > Math.Max(0, cpuThreshold - 15) ||
+                     metrics.MemoryUsagePercentage > Math.Max(0, ramThreshold - 15))
             {
                 status = "Warning";
             }
@@ -72,7 +74,7 @@ namespace SystemResourceMonitor.Services
             await command.ExecuteNonQueryAsync();
         }
 
-        public async Task<List<MetricLogEntry>> GetLogsAsync(int limit = 150)
+        public async Task<List<MetricLogEntry>> GetLogsAsync(int limit = 200)
         {
             var logs = new List<MetricLogEntry>();
 
